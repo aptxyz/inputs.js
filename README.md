@@ -2,23 +2,7 @@
 
 之前找遍了市面上的 keyboard library，总是感觉差一点，bind events 的时候不能用多个 scope，手动写了一个。好多年前了，也不知道新的 library 能不能实现。
 
-## 用法
-
-inputs.init()
-
-let test = () => { // ... };
-let reload = () => { location.reload() };
-
-inputs('f5', 'system', reload);
-inputs('r, ctrl+r', 'system', reload)
-inputs(['r', ['ctrl+r'], 'f5'], 'system', reload)
-inputs('t', 'system, page', test);
-
 ## 安装
-
-```bash
-npm install inputs.js
-```
 
 ```ts
 import inputs from 'inputs.js'
