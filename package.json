@@ -1,0 +1,37 @@
+{
+  "name": "inputs.js",
+  "version": "0.0.1",
+  "description": "key / mouse event library for javascript",
+  "keywords": [
+    "javascript",
+    "key",
+    "keyboard",
+    "mouse"
+  ],
+  "homepage": "https://github.com/aptxyz/inputs.js#readme",
+  "bugs": {
+    "url": "https://github.com/aptxyz/inputs.js/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aptxyz/inputs.js.git"
+  },
+  "license": "MIT",
+  "author": "aptxyz",
+  "type": "module",
+  "main": "dist/inputs.js",
+  "types": "dist/inputs.d.ts",
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build",
+    "test": "echo \"No tests yet\""
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}
