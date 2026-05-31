@@ -9,7 +9,7 @@ type Options = {
    combo?: string | RegExp;
    wildcard?: string;
    once?: boolean;
-   repeat?: string;
+    loop?: string;
    comboTimeout?: number;
 }
 type OptionsFull = Required<Options>
@@ -112,15 +112,36 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
    let {scope, once} = options;
 
    let loop = false
+   const loopPositions: [number, number][] = []
    const rawKeys = typeof arg1 === 'string' ? arg1 : Array.isArray(arg1) ? arg1.join(', ') : ''
-   keys = keys.map(k => {
+   let _comboSep: any = options.combo
+   if (_comboSep === ' ') _comboSep = new RegExp(`(?<!\\${options.modify}) (?!\\${options.modify})`)
+   keys = keys.map((k, keysIdx) => {
       const t = k.trim()
-      if (t.endsWith(options.repeat)) { loop = true; return t.slice(0, -options.repeat.length) }
-      return t
+      const tokens = t.split(_comboSep).filter(e => e.trim())
+      if (tokens.length <= 1) {
+         if (t.endsWith(options.loop)) { loop = true; loopPositions.push([keysIdx, 0]); return t.slice(0, -options.loop.length) }
+         return t
+      }
+      const processed = tokens.map((token, i) => {
+         const trimmed = token.trim()
+         if (trimmed.endsWith(options.loop)) {
+            if (i === tokens.length - 1) loopPositions.push([keysIdx, i])
+            return trimmed.slice(0, -options.loop.length)
+         }
+         return trimmed
+      })
+      loop = loop || loopPositions.some(p => p[0] === keysIdx)
+      return processed.join(' ')
    })
 
    let stdKeys = standardizeKeys(keys, options) as StdKey[]
    let keysStatus  = keysToStatus(stdKeys);
+   for (const [keysIdx, comboIdx] of loopPositions) {
+      if (keysStatus[keysIdx] && keysStatus[keysIdx][comboIdx]) {
+         keysStatus[keysIdx][comboIdx].loop = false
+      }
+   }
 
    /* konami code
    let stdKeys example = [
@@ -184,16 +205,33 @@ function _runLoop() {
       if (!bind.loop) continue
       const scope = inputs.scopes[bind.scope]
       if (!scope?.active) continue
-      let anyHeld = false
-      for (const stdKey of bind.keys) {
-         let held = true
-         for (const chord of stdKey) {
-            if (!chord.some(k => inputs.keys[k])) { held = false; break }
+      let hasLoopTrue = false
+      let allLoopKeysHeld = true
+      for (const combo of bind.keysStatus) {
+         for (const keyStatus of combo) {
+            if (keyStatus.loop === true) {
+               hasLoopTrue = true
+               for (const [k, v] of Object.entries(keyStatus)) {
+                  if (k === 'loop') continue
+                  if (!inputs.keys[k]) { allLoopKeysHeld = false; break }
+               }
+               if (!allLoopKeysHeld) break
+            }
          }
-         if (held) { anyHeld = true; break }
+         if (!allLoopKeysHeld) break
       }
-      if (anyHeld) {
-         bind._count++; bind._lastFired = performance.now(); bind.fn()
+      if (hasLoopTrue) {
+         if (allLoopKeysHeld) {
+            bind._count++; bind._lastFired = performance.now(); bind.fn()
+         } else {
+            for (const combo of bind.keysStatus) {
+               for (const keyStatus of combo) {
+                  for (const k of Object.keys(keyStatus)) {
+                     keyStatus[k] = false
+                  }
+               }
+            }
+         }
       }
    }
 }
@@ -223,7 +261,7 @@ inputs.loop = function(arg1?: any, arg2?: any, arg3?: any): any {
 
    keys = keys.map(k => {
       const t = k.trim()
-      if (!t.endsWith(options.repeat)) return t + options.repeat
+      if (!t.endsWith(options.loop)) return t + options.loop
       return t
    })
 
@@ -348,7 +386,7 @@ const _defaults = {
    wildcard: '*',
    combo: ' ',
    once: false,
-   repeat: '~',
+    loop: '~',
    comboTimeout: 300,
 }
 Object.defineProperty(inputs, 'default', {
@@ -514,6 +552,7 @@ function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: 
       if (now - last > ct) {
          keysStatus.forEach(combo => {
             combo.forEach(keyStatus => {
+               if (keyStatus.loop === true) return
                for(const key of Object.keys(keyStatus)) { keyStatus[key] = false; }
             })
          })
@@ -522,24 +561,41 @@ function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: 
          let combo = keysStatus[k];
          for (let i = 0; i < combo.length; i++) {
             let keyStatus = combo[i];
+            let allAlreadyTrue = true;
+            let matchedKey = false;
             for (const [comboKey, status] of Object.entries(keyStatus)) {
-               if (status) continue;
-               if (![key, keyAlias, codeAlias, 'wildcard'].includes(comboKey)) break;
-               keyStatus[comboKey] = true;
+               if (comboKey === 'loop') continue;
+               if (!status) {
+                  allAlreadyTrue = false;
+                  if ([key, keyAlias, codeAlias, 'wildcard'].includes(comboKey)) {
+                     keyStatus[comboKey] = true;
+                     matchedKey = true;
+                  }
+               }
             }
-            if (Object.values(keyStatus).includes(false)) break;
-            if (combo.length == i + 1) comboComplete = true;
+            if (!matchedKey && !allAlreadyTrue) break;
+            const realKeys = Object.keys(keyStatus).filter(k => k !== 'loop')
+            const allRealKeysTrue = realKeys.every(k => keyStatus[k])
+            if ('loop' in keyStatus && !keyStatus.loop && allRealKeysTrue) {
+               keyStatus.loop = true
+            }
+            if (!allRealKeysTrue) break
+            if (combo.length == i + 1) comboComplete = true
          }
          if (comboComplete) break;
       }
       if (comboComplete) {
-         bind.keysStatus.forEach(combo => {
-            combo.forEach(keysStatus => {
-               Object.keys(keysStatus).forEach((comboKey) => { keysStatus[comboKey] = false; })
+         const hasLoopTrue = keysStatus.some(combo => combo.some(ks => ks.loop === true))
+         if (!hasLoopTrue) {
+            console.log(bind, bind.keys, bind.keysStatus);
+            bind.keysStatus.forEach(combo => {
+               combo.forEach(ks => {
+                  Object.keys(ks).forEach((comboKey) => { ks[comboKey] = false; })
+               })
             })
-         })
-          bind._count++; bind._lastFired = now; fn();
-         if (once) unbind();
+            bind._count++; bind._lastFired = now; fn();
+            if (once) unbind();
+         }
       }
    }
 }

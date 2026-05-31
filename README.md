@@ -85,7 +85,7 @@ inputs.loop(false); // 关闭
 ```ts
 // 在游戏循环中调用
 function gameLoop() {
-  inputs.loop(); // 检测所有 repeat 绑定并触发
+  inputs.loop(); // 检测所有 loop 绑定并触发
   requestAnimationFrame(gameLoop);
 }
 ```
@@ -117,7 +117,7 @@ inputs('space', jump);
 | `combo` | `string \| RegExp` | `' '` | 连击序列分隔符 |
 | `wildcard` | `string` | `'*'` | 通配符 |
 | `once` | `boolean` | `false` | 是否只触发一次 |
-| `repeat` | `string` | `'~'` | 长按后缀 |
+| `loop` | `string` | `'~'` | 长按后缀 |
 | `comboTimeout` | `number` | `300` | 连击超时时间(ms) |
 
 ### `inputs.once(keys, scope?, fn?)`
