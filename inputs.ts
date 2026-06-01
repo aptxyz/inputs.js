@@ -32,8 +32,6 @@ type Bind = {
    loop: boolean;
    lastPressed: number;
 
-   _userOpts: Partial<OptionsFull>;
-
 }
 
 class BindArray extends Array<Bind> {
@@ -109,7 +107,7 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
    inputs.init();
 
    let {addScope} = inputs;
-   let {keys, options, fn, _userOpts} = analysisInput(arg1, arg2, arg3);
+   let {keys, options, fn} = analysisInput(arg1, arg2, arg3);
 
    let {scope, once} = options;
 
@@ -197,7 +195,6 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
       once: once!,
       loop,
       lastPressed: -(options.comboTimeout!),
-      _userOpts,
    }
 
    inputs.binds.push(bind);
@@ -576,19 +573,19 @@ function keysToStatus(stdKeys: StdKey[]): KeyStatus[] {
    })
    return status
 }
-function analysisInput(first: Key | Key[], second: Scope | Options | Function, third?: Function): {keys: Key[], options: OptionsFull, fn: Function, _userOpts: Partial<OptionsFull>} {
+function analysisInput(first: Key | Key[], second: Scope | Options | Function, third?: Function): {keys: Key[], options: OptionsFull, fn: Function} {
    let keys: Key[];
    let fn: Function;
-   let _userOpts: Partial<OptionsFull> = {};
+   let userOpts: Partial<OptionsFull> = {};
    if (typeof first == 'string') {keys = [first];}
    else                          {keys = first}
    if (typeof second == 'function') {fn = second}
    else {fn = third ?? (() => {})};
-   if (typeof second == 'string')  { _userOpts = { scope: second } }
-   else if (typeof second == 'object') { _userOpts = second }
-   let options = {...inputs.default as any, ...inputs.config, ..._userOpts} as OptionsFull;
+   if (typeof second == 'string')  { userOpts = { scope: second } }
+   else if (typeof second == 'object') { userOpts = second }
+   let options = {...inputs.default as any, ...inputs.config, ...userOpts} as OptionsFull;
    keys = splitAndTrim(keys, options.split);
-   return { keys, options, fn, _userOpts }
+   return { keys, options, fn }
 }
 
 function onkey(ev: KeyboardEvent): void {

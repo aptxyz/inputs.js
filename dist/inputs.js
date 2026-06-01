@@ -7,7 +7,7 @@ class BindArray extends Array {
 let inputs = (function (arg1, arg2, arg3) {
     inputs.init();
     let { addScope } = inputs;
-    let { keys, options, fn, _userOpts } = analysisInput(arg1, arg2, arg3);
+    let { keys, options, fn } = analysisInput(arg1, arg2, arg3);
     let { scope, once } = options;
     let loop = false;
     const loopPositions = [];
@@ -107,7 +107,6 @@ let inputs = (function (arg1, arg2, arg3) {
         once: once,
         loop,
         lastPressed: -(options.comboTimeout),
-        _userOpts,
     };
     inputs.binds.push(bind);
     return bind;
@@ -479,7 +478,7 @@ function keysToStatus(stdKeys) {
 function analysisInput(first, second, third) {
     let keys;
     let fn;
-    let _userOpts = {};
+    let userOpts = {};
     if (typeof first == 'string') {
         keys = [first];
     }
@@ -494,14 +493,14 @@ function analysisInput(first, second, third) {
     }
     ;
     if (typeof second == 'string') {
-        _userOpts = { scope: second };
+        userOpts = { scope: second };
     }
     else if (typeof second == 'object') {
-        _userOpts = second;
+        userOpts = second;
     }
-    let options = { ...inputs.default, ...inputs.config, ..._userOpts };
+    let options = { ...inputs.default, ...inputs.config, ...userOpts };
     keys = splitAndTrim(keys, options.split);
-    return { keys, options, fn, _userOpts };
+    return { keys, options, fn };
 }
 function onkey(ev) {
     let key = ev.key.toLowerCase()

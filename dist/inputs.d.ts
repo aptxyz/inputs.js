@@ -14,7 +14,6 @@ type Options = {
     holdTime?: number;
     comboTimeout?: number;
 };
-type OptionsFull = Required<Options>;
 type Bind = {
     keys: StdKey[];
     keysStatus: KeyStatus[];
@@ -27,7 +26,6 @@ type Bind = {
     once: boolean;
     loop: boolean;
     lastPressed: number;
-    _userOpts: Partial<OptionsFull>;
 };
 type KeyMap = Record<string, string>;
 type ScopeClass = {
