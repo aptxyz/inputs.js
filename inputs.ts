@@ -1,15 +1,17 @@
 type Key = string;
 type StdKey = Key[][];
-type KeyStatus = Record<string, boolean>[];
+type KeyStatus = Record<string, boolean | number>[];
 type Scope = string;
 type Options = {
    scope?: Scope;
    split?: string | RegExp;
    modify?: string | RegExp;
    combo?: string | RegExp;
-   wildcard?: string;
-   once?: boolean;
-    loop?: string;
+    wildcard?: string | RegExp;
+    once?: boolean;
+    loop?: string | RegExp;
+    hold?: string | RegExp;
+   holdTime?: number;
    comboTimeout?: number;
 }
 type OptionsFull = Required<Options>
@@ -113,6 +115,7 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
 
    let loop = false
    const loopPositions: [number, number][] = []
+   const holdPositions: [number, number][] = []
    const rawKeys = typeof arg1 === 'string' ? arg1 : Array.isArray(arg1) ? arg1.join(', ') : ''
    let _comboSep: any = options.combo
    if (_comboSep === ' ') _comboSep = new RegExp(`(?<!\\${options.modify}) (?!\\${options.modify})`)
@@ -120,18 +123,26 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
       const t = k.trim()
       const tokens = t.split(_comboSep).filter(e => e.trim())
       if (tokens.length <= 1) {
-         if (t.endsWith(options.loop)) { loop = true; loopPositions.push([keysIdx, 0]); return t.slice(0, -options.loop.length) }
-         return t
-      }
-      const processed = tokens.map((token, i) => {
-         const trimmed = token.trim()
-         if (trimmed.endsWith(options.loop)) {
-            if (i === tokens.length - 1) loopPositions.push([keysIdx, i])
-            return trimmed.slice(0, -options.loop.length)
-         }
+         let result = t
+         let hasLoop = false
+          const keyLoopLen = suffixLength(result, options.loop!)
+          if (keyLoopLen > 0) { hasLoop = true; loop = true; loopPositions.push([keysIdx, 0]); result = result.slice(0, -keyLoopLen) }
+          const keyHoldLen = hasLoop ? 0 : suffixLength(result, options.hold!)
+          if (keyHoldLen > 0) { holdPositions.push([keysIdx, 0]); result = result.slice(0, -keyHoldLen) }
+          return result
+       }
+       const processed = tokens.map((token, i) => {
+          let trimmed = token.trim()
+          let hasLoop = false
+          const tokLoopLen = suffixLength(trimmed, options.loop!)
+          if (tokLoopLen > 0) { hasLoop = true; if (i === tokens.length - 1) loopPositions.push([keysIdx, i]); trimmed = trimmed.slice(0, -tokLoopLen) }
+          loop = loop || hasLoop
+          if (!hasLoop) {
+             const tokHoldLen = suffixLength(trimmed, options.hold!)
+             if (tokHoldLen > 0) { holdPositions.push([keysIdx, i]); trimmed = trimmed.slice(0, -tokHoldLen) }
+          }
          return trimmed
       })
-      loop = loop || loopPositions.some(p => p[0] === keysIdx)
       return processed.join(' ')
    })
 
@@ -140,6 +151,11 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
    for (const [keysIdx, comboIdx] of loopPositions) {
       if (keysStatus[keysIdx] && keysStatus[keysIdx][comboIdx]) {
          keysStatus[keysIdx][comboIdx].loop = false
+      }
+   }
+   for (const [keysIdx, comboIdx] of holdPositions) {
+      if (keysStatus[keysIdx] && keysStatus[keysIdx][comboIdx]) {
+         keysStatus[keysIdx][comboIdx]._h = options.holdTime
       }
    }
 
@@ -199,7 +215,7 @@ inputs.once = <INPUTS>(function(arg1, arg2, arg3) {
    
 })
 
-let loopRAF: number | null = null
+let _loopAuto = false
 function _runLoop() {
    for (const bind of inputs.binds) {
       if (!bind.loop) continue
@@ -211,10 +227,10 @@ function _runLoop() {
          for (const keyStatus of combo) {
             if (keyStatus.loop === true) {
                hasLoopTrue = true
-               for (const [k, v] of Object.entries(keyStatus)) {
-                  if (k === 'loop') continue
-                  if (!inputs.keys[k]) { allLoopKeysHeld = false; break }
-               }
+                for (const [k, v] of Object.entries(keyStatus)) {
+                   if (k === 'loop' || k === '_h') continue
+                   if (!inputs.keys[k]) { allLoopKeysHeld = false; break }
+                }
                if (!allLoopKeysHeld) break
             }
          }
@@ -224,29 +240,106 @@ function _runLoop() {
          if (allLoopKeysHeld) {
             bind._count++; bind._lastFired = performance.now(); bind.fn()
          } else {
-            for (const combo of bind.keysStatus) {
-               for (const keyStatus of combo) {
-                  for (const k of Object.keys(keyStatus)) {
-                     keyStatus[k] = false
+                for (const combo of bind.keysStatus) {
+                   for (const keyStatus of combo) {
+                      for (const k of Object.keys(keyStatus)) {
+                         if (k === '_h') continue
+                         keyStatus[k] = false
+                      }
+                   }
+                }
+         }
+      }
+   }
+}
+
+function _rafTick() {
+   const now = performance.now()
+
+   // 1. Hold verification — check pending timestamps every frame
+   for (const bind of inputs.binds) {
+      const scope = inputs.scopes[bind.scope]
+      if (!scope?.active) continue
+      for (const combo of bind.keysStatus) {
+         for (const keyStatus of combo) {
+            const holdTime = keyStatus._h
+            if (typeof holdTime !== 'number') continue
+            for (const [comboKey, val] of Object.entries(keyStatus)) {
+               if (comboKey === '_h' || comboKey === 'loop') continue
+               if (typeof val !== 'number') continue
+               if (inputs.keys[comboKey]) {
+                  if (now - val >= holdTime) {
+                     keyStatus[comboKey] = true
+                     // Check if this step's sequence is now complete
+                     const realKeys = Object.keys(keyStatus).filter(kk => kk !== 'loop' && kk !== '_h')
+                     const allRealKeysTrue = realKeys.every(kk => keyStatus[kk] === true)
+                     if (allRealKeysTrue) {
+                        let allStepsComplete = true
+                        for (const step of combo) {
+                           const stepKeys = Object.keys(step).filter(kk => kk !== 'loop' && kk !== '_h')
+                           if (!stepKeys.every(kk => step[kk] === true)) { allStepsComplete = false; break }
+                        }
+                        if (allStepsComplete) {
+                           bind.keysStatus.forEach(c => {
+                              c.forEach(ks => {
+                                 Object.keys(ks).forEach(comboKey2 => {
+                                    if (comboKey2 === '_h') return
+                                    ks[comboKey2] = false
+                                 })
+                              })
+                           })
+                           bind._count++; bind._lastFired = now; bind.fn()
+                           if (bind.once) bind.unbind()
+                        }
+                     }
                   }
+               } else {
+                  // Key released before hold confirmed — cancel
+                  keyStatus[comboKey] = false
                }
             }
          }
       }
    }
+
+   // 2. Combo timeout check
+   const ct = inputs.config.comboTimeout ?? _defaults.comboTimeout
+   for (const bind of inputs.binds) {
+      // if any key of this bind is still pressed, the sequence is still live — skip timeout
+      let anyPressed = false
+      for (const combo of bind.keysStatus) {
+         for (const keyStatus of combo) {
+            for (const k of Object.keys(keyStatus)) {
+               if (k === '_h' || k === 'loop') continue
+               if (inputs.keys[k]) { anyPressed = true; break }
+            }
+            if (anyPressed) break
+         }
+         if (anyPressed) break
+      }
+      if (anyPressed) continue
+
+      if (now - bind.lastPressed > ct) {
+         bind.keysStatus.forEach(combo => {
+            combo.forEach(keyStatus => {
+               if (keyStatus.loop === true) return
+               for(const key of Object.keys(keyStatus)) {
+                  if (key === '_h') continue
+                  keyStatus[key] = false
+               }
+            })
+         })
+      }
+   }
+   if (_loopAuto) _runLoop()
+   requestAnimationFrame(_rafTick)
 }
 
 inputs.loop = function(arg1?: any, arg2?: any, arg3?: any): any {
 
    // auto-loop: inputs.loop(true) / inputs.loop(false)
    if (typeof arg1 === 'boolean') {
-      if (arg1) {
-         if (loopRAF !== null) return
-         const tick = () => { _runLoop(); loopRAF = requestAnimationFrame(tick) }
-         loopRAF = requestAnimationFrame(tick)
-      } else {
-         if (loopRAF !== null) { cancelAnimationFrame(loopRAF); loopRAF = null }
-      }
+      _loopAuto = arg1
       return
    }
 
@@ -261,7 +354,9 @@ inputs.loop = function(arg1?: any, arg2?: any, arg3?: any): any {
 
    keys = keys.map(k => {
       const t = k.trim()
-      if (!t.endsWith(options.loop)) return t + options.loop
+      if (typeof options.loop === 'string') {
+         if (!t.endsWith(options.loop)) return t + options.loop
+      }
       return t
    })
 
@@ -386,7 +481,9 @@ const _defaults = {
    wildcard: '*',
    combo: ' ',
    once: false,
-    loop: '~',
+    loop: '~~',
+    hold: '~',
+    holdTime: 2000,
    comboTimeout: 300,
 }
 Object.defineProperty(inputs, 'default', {
@@ -408,9 +505,10 @@ function init() {
    document.addEventListener('mouseup', onmouseup);
    document.addEventListener('touchstart', ontouch);
    document.addEventListener('wheel', onwheel);
-   window.addEventListener('blur', () => inputs.keys = {})
+    window.addEventListener('blur', () => inputs.keys = {})
    addScope('*');
    addScope(inputs.default.scope);
+   requestAnimationFrame(_rafTick)
 }
 inputs.init = init
 function splitAndTrim(value: string | string[], split?: string | RegExp): string[] {
@@ -429,6 +527,23 @@ function standardizeKey(key: string): string {
       .replaceAll('esc', 'escape')
       .trim();
 }
+function suffixLength(key: string, suffix: string | RegExp): number {
+   if (typeof suffix === 'string') {
+      if (key.endsWith(suffix) && key.length > suffix.length) return suffix.length
+      return 0
+   }
+   const m = key.match(suffix)
+   if (m && m.index != null && m.index + m[0].length === key.length) return m[0].length
+   return 0
+}
+function stripSuffix(key: string, loop: string | RegExp, hold: string | RegExp): string {
+   let r = key
+   const loopLen = suffixLength(r, loop)
+   if (loopLen > 0) r = r.slice(0, -loopLen)
+   const holdLen = suffixLength(r, hold)
+   if (holdLen > 0) r = r.slice(0, -holdLen)
+   return r
+}
 function standardizeKeys(keys: string[], options?: Options): StdKey[] {
    options ??= inputs.default;
    options = {...inputs.default, ...options}
@@ -445,6 +560,7 @@ function standardizeKeys(keys: string[], options?: Options): StdKey[] {
             .filter(e=>e!='')
             .map(e => e.trim())
             .map(e => standardizeKey(e))
+            .map(e => stripSuffix(e, options.loop!, options.hold!))
          );
       return result;
    })
@@ -545,37 +661,39 @@ function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: 
       if (scopeKeys.includes(key)) withinScopeKeys = true;
       if (code && scopeKeys.includes(code)) withinScopeKeys = true;
       if (!withinScopeKeys) continue;
-      let last = lastPressed;
       let now = performance.now();
       bind.lastPressed = now;
-      const ct = inputs.config.comboTimeout ?? _defaults.comboTimeout
-      if (now - last > ct) {
-         keysStatus.forEach(combo => {
-            combo.forEach(keyStatus => {
-               if (keyStatus.loop === true) return
-               for(const key of Object.keys(keyStatus)) { keyStatus[key] = false; }
-            })
-         })
-      }
       for (let k = 0; k < keysStatus.length; k++) {
          let combo = keysStatus[k];
+         let pressUsed = false; // one step per keypress within a combo
          for (let i = 0; i < combo.length; i++) {
             let keyStatus = combo[i];
             let allAlreadyTrue = true;
             let matchedKey = false;
             for (const [comboKey, status] of Object.entries(keyStatus)) {
-               if (comboKey === 'loop') continue;
-               if (!status) {
-                  allAlreadyTrue = false;
-                  if ([key, keyAlias, codeAlias, 'wildcard'].includes(comboKey)) {
+               if (comboKey === 'loop' || comboKey === '_h') continue;
+               if (status === true) continue; // confirmed pressed
+               if (typeof status === 'number') {
+                  // hold pending - acknowledge match if this is the pressed key
+                  if ([key, keyAlias, codeAlias, 'wildcard'].includes(comboKey)) matchedKey = true;
+                  continue;
+               }
+               // status is false
+               allAlreadyTrue = false;
+               if (!pressUsed && [key, keyAlias, codeAlias, 'wildcard'].includes(comboKey)) {
+                  if ('_h' in keyStatus) {
+                     keyStatus[comboKey] = performance.now(); // store timestamp for hold
+                  } else {
                      keyStatus[comboKey] = true;
-                     matchedKey = true;
                   }
+                  matchedKey = true;
+                  pressUsed = true;
                }
             }
             if (!matchedKey && !allAlreadyTrue) break;
-            const realKeys = Object.keys(keyStatus).filter(k => k !== 'loop')
-            const allRealKeysTrue = realKeys.every(k => keyStatus[k])
+            if (!matchedKey && allAlreadyTrue) continue;
+            const realKeys = Object.keys(keyStatus).filter(k => k !== 'loop' && k !== '_h')
+            const allRealKeysTrue = realKeys.every(k => keyStatus[k] === true)
             if ('loop' in keyStatus && !keyStatus.loop && allRealKeysTrue) {
                keyStatus.loop = true
             }
@@ -587,10 +705,12 @@ function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: 
       if (comboComplete) {
          const hasLoopTrue = keysStatus.some(combo => combo.some(ks => ks.loop === true))
          if (!hasLoopTrue) {
-            console.log(bind, bind.keys, bind.keysStatus);
             bind.keysStatus.forEach(combo => {
                combo.forEach(ks => {
-                  Object.keys(ks).forEach((comboKey) => { ks[comboKey] = false; })
+                  Object.keys(ks).forEach((comboKey) => {
+                     if (comboKey === '_h') return
+                     ks[comboKey] = false
+                  })
                })
             })
             bind._count++; bind._lastFired = now; fn();
@@ -654,6 +774,8 @@ function onkeyup(ev: KeyboardEvent): void {
       for(let i = 0; i < keys.length; i++) { delete inputs.keys[keys[i]]; }
       delete inputs.keys.shift; delete inputs.keys.shiftright; delete inputs.keys.shiftleft
    }
+
+
 }
 function onwheel(ev: WheelEvent): void {
    let key = 'wheel' + (ev.deltaY < 0 ? 'up' : 'down');

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>inputs.js — Test Cases</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0d1117;
+      color: #c9d1d9;
+      padding: 2rem;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .container { max-width: 800px; width: 100%; }
+    #cards-container {
+      display: flex;
+      flex-flow: column wrap;
+      align-content: flex-start;
+      gap: 0.75rem;
+      height: calc(100vh - 12rem);
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 0.5rem;
+      background: linear-gradient(135deg, #58a6ff, #bc8cff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle { text-align: center; color: #8b949e; margin-bottom: 2rem; font-size: 0.95rem; }
+    .card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      transition: border-color 0.1s;
+    }
+    .card.fired { border-color: #58a6ff; box-shadow: 0 0 0 1px #58a6ff; }
+    .card .code {
+      font-family: 'SF Mono', 'Cascadia Code', monospace;
+      font-size: 0.95rem;
+      color: #7ee787;
+      min-width: 9rem;
+    }
+    .card .status {
+      flex: 1;
+      font-family: 'SF Mono', monospace;
+      font-size: 0.85rem;
+      text-align: right;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+    .status .key-state {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+    }
+    .status .key-state .dot {
+      display: inline-block;
+      width: 0.6rem;
+      height: 0.6rem;
+      border-radius: 50%;
+    }
+    .status .key-state .dot.off { background: #30363d; }
+    .status .key-state .dot.on  { background: #58a6ff; box-shadow: 0 0 6px #58a6ff; }
+    .status .key-state .dot.hold { background: #d29922; box-shadow: 0 0 6px #d29922; animation: pulse 0.8s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: 0.4; } }
+    .status .sep { color: #30363d; }
+    .status .count { color: #484f58; }
+    .status .loop-badge {
+      font-size: 0.65rem; padding: 0.05rem 0.35rem;
+      border-radius: 999px; background: #1f6feb33; color: #58a6ff;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>inputs.js</h1>
+    <p class="subtitle">Keyboard event library</p>
+    <div id="cards-container"></div>
+  </div>
+
+  <script type="module">
+    import inputs from './dist/inputs.js';
+
+    inputs.loop(true);
+
+    const tests = [
+      'a',
+      'a~',
+      'a+b',
+      'a+b~',
+      'a b',
+      'a b~',
+      'a~ b~',
+      'a~~',
+      'a+b~~',
+      'a b~~',
+      'a~~ b~~',
+      'up up down down left right left right',
+      'up up down down left right left right enter~~',
+      'up up up up down up',
+      'ctrlleft+ctrlright~~',
+      'ctrl+alt+z'
+    ];
+
+    const container = document.getElementById('cards-container');
+    const entries = []; // { card, statusEl, count, key }
+
+    tests.forEach(key => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <div class="code">${key}</div>
+        <div class="status"></div>
+      `;
+      container.appendChild(card);
+
+      const entry = { card, statusEl: card.querySelector('.status'), count: 0, key };
+      entries.push(entry);
+
+      inputs(key, () => {
+        entry.count++;
+        entry.card.classList.add('fired');
+        setTimeout(() => entry.card.classList.remove('fired'), 80);
+      });
+    });
+
+    // rAF — show all key statuses every frame
+    function render() {
+      for (const bind of inputs.binds) {
+        const entry = entries.find(e => e.key === bind._rawKeys);
+        if (!entry) continue;
+
+        const parts = [];
+        let hasActiveLoop = false;
+        let fireCount = 0;
+
+        for (const combo of bind.keysStatus) {
+          for (const ks of combo) {
+            if (ks.loop === true) hasActiveLoop = true;
+            for (const [k, v] of Object.entries(ks)) {
+              if (k === '_h' || k === 'loop') continue;
+              let cls = 'off';
+              if (v === true) cls = 'on';
+              else if (typeof v === 'number') cls = 'hold';
+              parts.push(`<span class="key-state"><span class="dot ${cls}"></span>${k}</span>`);
+            }
+          }
+        }
+
+        let html = parts.join('<span class="sep">|</span>');
+        html += `<span class="count">#${entry.count}</span>`;
+        if (hasActiveLoop) html += '<span class="loop-badge">LOOP</span>';
+        entry.statusEl.innerHTML = html;
+      }
+      requestAnimationFrame(render);
+    }
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>

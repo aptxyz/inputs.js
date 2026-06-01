@@ -61,13 +61,28 @@ inputs('mouseback', 'app', goBack);
 inputs('mouseforward', 'app', goForward);
 ```
 
-### Repeat（长按重复）
+### Hold（长按蓄力）
 
-在按键后面加上 `~` 后缀，长按时会持续触发：
+在按键后面加上 `~` 后缀，蓄力指定时间后触发一次：
 
 ```ts
-inputs('a~', 'game', moveLeft);
-inputs('space~', 'game', jump);
+inputs('a~', 'game', chargeAttack);
+inputs('space~', 'game', chargeJump);
+```
+
+蓄力时间默认 500ms，可通过 `holdTime` 选项调整：
+
+```ts
+inputs('a~', { holdTime: 1000 }, chargeAttack);
+```
+
+### Repeat（长按重复）
+
+在按键后面加上 `~~` 后缀，长按时会持续每帧触发：
+
+```ts
+inputs('a~~', 'game', moveLeft);
+inputs('space~~', 'game', jump);
 
 // 或者用 inputs.loop() 更明确
 inputs.loop('a', 'game', moveLeft);
@@ -115,9 +130,11 @@ inputs('space', jump);
 | `split` | `string \| RegExp` | `','` | 多键分隔符 |
 | `modify` | `string \| RegExp` | `'+'` | 修饰键连接符 |
 | `combo` | `string \| RegExp` | `' '` | 连击序列分隔符 |
-| `wildcard` | `string` | `'*'` | 通配符 |
+| `wildcard` | `string \| RegExp` | `'*'` | 通配符 |
 | `once` | `boolean` | `false` | 是否只触发一次 |
-| `loop` | `string` | `'~'` | 长按后缀 |
+| `loop` | `string \| RegExp` | `'~~'` | 长按重复后缀 |
+| `hold` | `string \| RegExp` | `'~'` | 长按蓄力后缀 |
+| `holdTime` | `number` | `500` | 蓄力时间(ms) |
 | `comboTimeout` | `number` | `300` | 连击超时时间(ms) |
 
 ### `inputs.once(keys, scope?, fn?)`
