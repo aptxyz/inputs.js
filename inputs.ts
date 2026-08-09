@@ -1,18 +1,19 @@
 type Key = string;
 type StdKey = Key[][];
 type KeyStatus = Record<string, boolean | number>[];
-type Scope = string;
+type Scope = string | Element;
 type Options = {
    scope?: Scope;
    split?: string | RegExp;
    modify?: string | RegExp;
    combo?: string | RegExp;
     wildcard?: string | RegExp;
-    once?: boolean;
+once?: boolean;
     loop?: string | RegExp;
     hold?: string | RegExp;
+    keyup?: string | RegExp;
    holdTime?: number;
-   comboTimeout?: number;
+    comboTimeout?: number;
 }
 type OptionsFull = Required<Options>
 
@@ -20,7 +21,7 @@ type Bind = {
    
    keys: StdKey[];
    keysStatus: KeyStatus[];
-   scope: Scope;
+   scope: string;
    _rawKeys: string;
    _count: number;
    _lastFired: number;
@@ -30,6 +31,7 @@ type Bind = {
    
    once: boolean;
    loop: boolean;
+   keyup: boolean;
    lastPressed: number;
 
 }
@@ -48,12 +50,14 @@ type ScopeClass = {
    active: boolean;
    binds: Bind[];
    keys: KeyMap;
+   element?: Element | null;
 };
 
 declare interface INPUTS {
    
    (keys: Key | Key[], options: Scope | Options | Function, fn?: Function ): Bind
    once(keys: Key | Key[], second: Scope | Options | Function, third?: Function ): Bind
+   keyup(keys: Key | Key[], second: Scope | Options | Function, third?: Function ): Bind
    loop(): void
    loop(enable: boolean): void
    loop(keys: Key | Key[], second: Scope | Options | Function, third?: Function ): Bind
@@ -109,9 +113,12 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
    let {addScope} = inputs;
    let {keys, options, fn} = analysisInput(arg1, arg2, arg3);
 
-   let {scope, once} = options;
+   let {scope: rawScope, once} = options;
+   const scope = resolveScopeName(rawScope!)
+   options.scope = scope
 
-   let loop = false
+let loop = false
+   let hasKeyup = false
    const loopPositions: [number, number][] = []
    const holdPositions: [number, number][] = []
    const rawKeys = typeof arg1 === 'string' ? arg1 : Array.isArray(arg1) ? arg1.join(', ') : ''
@@ -123,22 +130,26 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
       if (tokens.length <= 1) {
          let result = t
          let hasLoop = false
-          const keyLoopLen = suffixLength(result, options.loop!)
-          if (keyLoopLen > 0) { hasLoop = true; loop = true; loopPositions.push([keysIdx, 0]); result = result.slice(0, -keyLoopLen) }
-          const keyHoldLen = hasLoop ? 0 : suffixLength(result, options.hold!)
-          if (keyHoldLen > 0) { holdPositions.push([keysIdx, 0]); result = result.slice(0, -keyHoldLen) }
-          return result
-       }
-       const processed = tokens.map((token, i) => {
-          let trimmed = token.trim()
-          let hasLoop = false
-          const tokLoopLen = suffixLength(trimmed, options.loop!)
-          if (tokLoopLen > 0) { hasLoop = true; if (i === tokens.length - 1) loopPositions.push([keysIdx, i]); trimmed = trimmed.slice(0, -tokLoopLen) }
-          loop = loop || hasLoop
-          if (!hasLoop) {
-             const tokHoldLen = suffixLength(trimmed, options.hold!)
-             if (tokHoldLen > 0) { holdPositions.push([keysIdx, i]); trimmed = trimmed.slice(0, -tokHoldLen) }
-          }
+         const keyLoopLen = suffixLength(result, options.loop!)
+         if (keyLoopLen > 0) { hasLoop = true; loop = true; loopPositions.push([keysIdx, 0]); result = result.slice(0, -keyLoopLen) }
+         const keyHoldLen = hasLoop ? 0 : suffixLength(result, options.hold!)
+         if (keyHoldLen > 0) { holdPositions.push([keysIdx, 0]); result = result.slice(0, -keyHoldLen) }
+         const keyKeyupLen = suffixLength(result, options.keyup!)
+         if (keyKeyupLen > 0) { hasKeyup = true; result = result.slice(0, -keyKeyupLen) }
+         return result
+      }
+      const processed = tokens.map((token, i) => {
+         let trimmed = token.trim()
+         let hasLoop = false
+         const tokLoopLen = suffixLength(trimmed, options.loop!)
+         if (tokLoopLen > 0) { hasLoop = true; if (i === tokens.length - 1) loopPositions.push([keysIdx, i]); trimmed = trimmed.slice(0, -tokLoopLen) }
+         loop = loop || hasLoop
+         if (!hasLoop) {
+            const tokHoldLen = suffixLength(trimmed, options.hold!)
+            if (tokHoldLen > 0) { holdPositions.push([keysIdx, i]); trimmed = trimmed.slice(0, -tokHoldLen) }
+         }
+         const tokKeyupLen = suffixLength(trimmed, options.keyup!)
+         if (tokKeyupLen > 0) { hasKeyup = true; trimmed = trimmed.slice(0, -tokKeyupLen) }
          return trimmed
       })
       return processed.join(' ')
@@ -178,7 +189,7 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
       ]
    ] */
 
-   if (!inputs.scopes[scope]) addScope(scope);
+   if (!inputs.scopes[scope]) addScope(rawScope!);
 
    let bind:Bind = {
       keys: stdKeys,
@@ -194,6 +205,7 @@ let inputs = <INPUTS>(function(arg1, arg2, arg3) {
       },
       once: once!,
       loop,
+      keyup: hasKeyup,
       lastPressed: -(options.comboTimeout!),
    }
 
@@ -207,6 +219,17 @@ inputs.once = <INPUTS>(function(arg1, arg2, arg3) {
    let {keys, options, fn} = analysisInput(arg1, arg2, arg3);
    
    options.once = true;
+
+   return inputs(keys, options, fn);
+   
+})
+
+inputs.keyup = <INPUTS>(function(arg1, arg2, arg3) {
+
+   let {keys, options, fn} = analysisInput(arg1, arg2, arg3);
+
+   const sym = typeof options.keyup === 'string' ? options.keyup : '!'
+   keys = keys.map(k => k.trim().endsWith(sym) ? k.trim() : k.trim() + sym)
 
    return inputs(keys, options, fn);
    
@@ -404,6 +427,7 @@ inputs.unbind = function(arg1: any, arg2?: any) {
    keys = standardizeKeys(keys, options).map(key => JSON.stringify(key))
    let unbindKeys = keys;
    let {scope: scopeName} = options
+   scopeName = resolveScopeName(scopeName!)
 
    let scope = inputs.scopes[scopeName]
    if (!scope) return;
@@ -478,9 +502,10 @@ const _defaults = {
    wildcard: '*',
    combo: ' ',
    once: false,
-    loop: '~~',
-    hold: '~',
-    holdTime: 2000,
+   loop: '>',
+   hold: '~',
+   keyup: '!',
+   holdTime: 500,
    comboTimeout: 300,
 }
 Object.defineProperty(inputs, 'default', {
@@ -490,6 +515,27 @@ Object.defineProperty(inputs, 'default', {
    set() { console.warn('inputs.default is read-only and cannot be replaced.') }
 })
 inputs.config = {} as Record<string, any>
+
+const elementScopeNames = new WeakMap<Element, string>()
+let _elementScopeSeq = 0
+function isElement(v: any): v is Element {
+   return typeof Element !== 'undefined' && v instanceof Element
+}
+function resolveScopeName(scope: Scope): string {
+   if (typeof scope == 'string') return scope
+   let name = elementScopeNames.get(scope)
+   if (!name) {
+      name = '__element_' + (++_elementScopeSeq)
+      elementScopeNames.set(scope, name)
+   }
+   return name
+}
+function scopeContains(el: Node): boolean {
+   for (const scope of Object.values(inputs.scopes)) {
+      if (scope.element && scope.element.contains(el)) return true
+   }
+   return false
+}
 
 let _inited = false
 function init() {
@@ -518,11 +564,11 @@ function splitAndTrim(value: string | string[], split?: string | RegExp): string
    return result;
 }
 function standardizeKey(key: string): string {
-   return key
-      .toLowerCase()
-      .replaceAll('ctrl', 'control')
-      .replaceAll('esc', 'escape')
-      .trim();
+    return key
+       .toLowerCase()
+       .replaceAll('ctrl', 'control')
+       .replaceAll(/\besc\b/g, 'escape')
+       .trim();
 }
 function suffixLength(key: string, suffix: string | RegExp): number {
    if (typeof suffix === 'string') {
@@ -533,12 +579,14 @@ function suffixLength(key: string, suffix: string | RegExp): number {
    if (m && m.index != null && m.index + m[0].length === key.length) return m[0].length
    return 0
 }
-function stripSuffix(key: string, loop: string | RegExp, hold: string | RegExp): string {
+function stripSuffix(key: string, loop: string | RegExp, hold: string | RegExp, keyup: string | RegExp): string {
    let r = key
    const loopLen = suffixLength(r, loop)
    if (loopLen > 0) r = r.slice(0, -loopLen)
    const holdLen = suffixLength(r, hold)
    if (holdLen > 0) r = r.slice(0, -holdLen)
+   const keyupLen = suffixLength(r, keyup)
+   if (keyupLen > 0) r = r.slice(0, -keyupLen)
    return r
 }
 function standardizeKeys(keys: string[], options?: Options): StdKey[] {
@@ -557,7 +605,7 @@ function standardizeKeys(keys: string[], options?: Options): StdKey[] {
             .filter(e=>e!='')
             .map(e => e.trim())
             .map(e => standardizeKey(e))
-            .map(e => stripSuffix(e, options.loop!, options.hold!))
+            .map(e => stripSuffix(e, options.loop!, options.hold!, options.keyup!))
          );
       return result;
    })
@@ -582,6 +630,7 @@ function analysisInput(first: Key | Key[], second: Scope | Options | Function, t
    if (typeof second == 'function') {fn = second}
    else {fn = third ?? (() => {})};
    if (typeof second == 'string')  { userOpts = { scope: second } }
+   else if (isElement(second))     { userOpts = { scope: second } }
    else if (typeof second == 'object') { userOpts = second }
    let options = {...inputs.default as any, ...inputs.config, ...userOpts} as OptionsFull;
    keys = splitAndTrim(keys, options.split);
@@ -636,18 +685,25 @@ function onkey(ev: KeyboardEvent): void {
    const {ctrlKey, altKey} = ev;
    const specialKeyPressed = ctrlKey||altKey||tab||f1||f2||f3||f4||f5||f6||f7||f8||f9||f10||f11||f12
    let run = false;
+   const inElementScope = scopeContains(element);
+   if (inElementScope) run = true;
    if (tagName === 'INPUT' && specialKeyPressed) run = true;
    if (tagName !== 'INPUT') run = true;
    if (run) { oninput(ev, key, code) }
 }
 
-function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: string, code?: string): void {
+function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: string, code?: string, up = false): void {
    let {binds, scopes} = inputs;
    for (let i = 0; i < binds.length; i++) {
       let bind = binds[i];
+      if (up !== bind.keyup) continue;
       const {keysStatus, once, fn, lastPressed, unbind, scope: scopeName} = bind;
       let scope = inputs.scopes[scopeName]
       if (!scope?.active) continue;
+      if (scope.element) {
+         const target = ev.target as Node | null;
+         if (!target || !scope.element.contains(target)) continue;
+      }
       let comboComplete = false;
       let keyAlias = scope.keys[key] ?? key;
       let codeAlias: Key | undefined;
@@ -772,6 +828,7 @@ function onkeyup(ev: KeyboardEvent): void {
       delete inputs.keys.shift; delete inputs.keys.shiftright; delete inputs.keys.shiftleft
    }
 
+   oninput(ev, key, code, true)
 
 }
 function onwheel(ev: WheelEvent): void {
@@ -837,9 +894,12 @@ const addScope = function(scopeNames: Scope | Scope[], keys?: Key | Key[] | KeyM
 
    keys ??= {}
    split ??= inputs.default.split;
-   if (typeof scopeNames == 'string') scopeNames = [scopeNames]
+   if (!Array.isArray(scopeNames)) scopeNames = [scopeNames]
 
-   scopeNames.forEach(scopeName => {
+   scopeNames.forEach(raw => {
+
+      const element = isElement(raw) ? raw : undefined
+      const scopeName = typeof raw == 'string' ? raw : resolveScopeName(raw)
 
       // if (scopeName == '*') return;
 
@@ -859,8 +919,11 @@ const addScope = function(scopeNames: Scope | Scope[], keys?: Key | Key[] | KeyM
          unbind: () => {
             scope.binds.forEach(bind => bind.unbind())
          },
-         keys: {}
+         keys: {},
+         element,
       } as ScopeClass
+
+      if (element) scope.element = element;
    
       if (typeof keys == 'string') keys = [keys];
    
@@ -886,47 +949,47 @@ const addScope = function(scopeNames: Scope | Scope[], keys?: Key | Key[] | KeyM
 }
 inputs.addScope = addScope
 
+function normalizeScopes(args: any[]): Scope[] {
+   let scopes = args.flat(2) as Scope[];
+   if (scopes.length === 1 && typeof scopes[0] == 'string') scopes = splitAndTrim(scopes[0])
+   return scopes
+}
 
 inputs.removeScope = function() {
 
-   let scopes = Array.from(arguments).flat() as Scope[];
-   if (scopes.length === 1) scopes = splitAndTrim(scopes[0])
-   
-   scopes.forEach(scopeName => {
-      inputs.scopes[scopeName].binds.forEach(bind => bind.unbind())
-      delete inputs.scopes[scopeName];
+   normalizeScopes(Array.from(arguments)).forEach(raw => {
+      const name = typeof raw == 'string' ? raw : resolveScopeName(raw)
+      const scope = inputs.scopes[name]
+      if (!scope) return
+      scope.binds.forEach(bind => bind.unbind())
+      delete inputs.scopes[name];
+      if (isElement(raw)) elementScopeNames.delete(raw)
    })
 
 }
 inputs.scopeOn = function () {
    
-   let scopes = Array.from(arguments).flat() as Scope[];
-   if (scopes.length === 1) scopes = splitAndTrim(scopes[0])
-   
-   scopes.forEach(scopeName => {
-      let scope = inputs.scopes[scopeName];
-      if (!scope) inputs.addScope(scopeName);
-      inputs.scopes[scopeName].active = true
+   normalizeScopes(Array.from(arguments)).forEach(raw => {
+      const name = typeof raw == 'string' ? raw : resolveScopeName(raw)
+      if (!inputs.scopes[name]) addScope(raw);
+      inputs.scopes[name].active = true
    })
 }
 inputs.scopeOff = function() {
 
-   let scopes = Array.from(arguments).flat() as Scope[];
-   if (scopes.length === 1) scopes = splitAndTrim(scopes[0])
-   scopes.forEach(scopeName => {
-      let scope = inputs.scopes[scopeName];
-      if (!scope) inputs.addScope(scopeName);
-      inputs.scopes[scopeName].active = false
+   normalizeScopes(Array.from(arguments)).forEach(raw => {
+      const name = typeof raw == 'string' ? raw : resolveScopeName(raw)
+      if (!inputs.scopes[name]) addScope(raw);
+      inputs.scopes[name].active = false
    })
 }
 inputs.scopeToggle = function() {
 
-   let scopes = Array.from(arguments).flat() as Scope[];
-   if (scopes.length === 1) scopes = splitAndTrim(scopes[0])
-   scopes.forEach(scopeName => {
-      let scope = inputs.scopes[scopeName];
-      if (scope) scope.active = !scope.active;
-      if (!scope) inputs.addScope(scopeName);
+   normalizeScopes(Array.from(arguments)).forEach(raw => {
+      const name = typeof raw == 'string' ? raw : resolveScopeName(raw)
+      let scope = inputs.scopes[name];
+      if (!scope) { addScope(raw); scope = inputs.scopes[name]; }
+      scope.active = !scope.active;
    })
 }
 

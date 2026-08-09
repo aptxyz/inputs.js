@@ -51,6 +51,33 @@ inputs.scopeToggle('editor')
 
 只有 **active** 的 scope 下的绑定才会触发。
 
+### Element Scope（元素作用域）
+
+`scope` 也可以是 DOM 元素，此时绑定只在**事件目标是该元素（或其子元素）**时触发：
+
+```ts
+const inputBox = document.getElementById('input-box')
+
+// 焦点在 inputBox 内时，按 Enter 触发
+inputs('enter', inputBox, submit)
+
+// 等价写法
+inputs('enter', { scope: inputBox }, submit)
+```
+
+元素 scope 同样支持 `scopeOn` / `scopeOff` / `scopeToggle`：
+
+```ts
+inputs.scopeOn(inputBox)        // 启用 inputBox 的绑定
+inputs.scopeOff(inputBox)       // 停用 inputBox 的绑定（此时在 inputBox 内按 Enter 也不会触发）
+inputs.scopeToggle(inputBox)    // 切换
+```
+
+- **on**：焦点在 `inputBox` 内时 `enter` 生效；焦点在其他元素（`otherInputBox`）时略过
+- **off**：`inputBox` 与 `otherInputBox` 上的 enter 均跳过
+
+同一元素多次绑定会共享同一个 scope。
+
 ### Key 格式
 
 ```ts
@@ -75,8 +102,12 @@ inputs('*', () => console.log('any key'))
 // 长按蓄力（hold，默认 ~ 后缀）
 inputs('a~', chargeAttack)
 
-// 长按重复（loop，默认 ~~ 后缀）
-inputs('a~~', moveLeft)
+// 长按重复（loop，默认 > 后缀）
+inputs('a>', moveLeft)
+
+// 松开触发（keyup，默认 ! 后缀）
+inputs('a!', stopMove)
+inputs('ctrl!', () => console.log('ctrl released'))
 
 // 鼠标
 inputs('mouseleft', shoot)
@@ -101,7 +132,7 @@ inputs('b~', { holdTime: 1000 }, chargeJump)
 
 - 未到达蓄力时间就松手 → 取消，不触发
 - 可配合修改键：`ctrl+a~`
-- 默认 `holdTime: 2000`
+- 默认 `holdTime: 500`
 
 ### Loop（长按重复）
 
@@ -109,9 +140,9 @@ inputs('b~', { holdTime: 1000 }, chargeJump)
 
 ```ts
 // 按住 a 每帧触发
-inputs('a~~', moveLeft)
+inputs('a>', moveLeft)
 
-// 使用 inputs.loop() 更明确（自动追加 ~~ 后缀）
+// 使用 inputs.loop() 更明确（自动追加 > 后缀）
 inputs.loop('a', moveLeft)
 ```
 
@@ -131,6 +162,26 @@ function gameLoop() {
 }
 ```
 
+### Keyup（松开触发）
+
+按键**松开**时触发，默认 `!` 后缀：
+
+```ts
+// 松开 a 时触发
+inputs('a!', stopMove)
+
+// 松开 ctrl
+inputs('ctrl!', () => console.log('ctrl released'))
+
+// 使用 inputs.keyup() 更明确（自动追加 ! 后缀）
+inputs.keyup('ctrl', resetCamera)
+inputs.keyup('ctrl', 'game', resetCamera)
+```
+
+- 松开修饰键、普通键均可
+- 可与 `once`、scope 等组合使用
+- 默认 `keyup: '!'`，可通过 `inputs.config.keyup` 修改
+
 ### ComboTimeout（连击超时）
 
 序列连击（空格分隔）需要每个按键在 `comboTimeout` 内按下，默认 `300ms`：
@@ -140,7 +191,7 @@ function gameLoop() {
 inputs('up up down down left right', konamiCode)
 
 // 修改超时
-inputs.config.comboTimeout = 500
+inputs.config.comboTimeout = 2000
 ```
 
 ### ComboTimeout（组合键超时）
@@ -172,15 +223,16 @@ inputs('space', jump)
 
 | 选项 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `scope` | `string` | `'default'` | 作用域 |
+| `scope` | `string \| Element` | `'default'` | 作用域（字符串名或 DOM 元素） |
 | `split` | `string \| RegExp` | `','` | 多键分隔符 |
 | `modify` | `string \| RegExp` | `'+'` | 修饰键连接符 |
 | `combo` | `string \| RegExp` | `' '` | 连击序列分隔符 |
 | `wildcard` | `string \| RegExp` | `'*'` | 通配符 |
 | `once` | `boolean` | `false` | 只触发一次 |
-| `loop` | `string \| RegExp` | `'~~'` | 长按重复后缀 |
+| `loop` | `string \| RegExp` | `'>'` | 长按重复后缀 |
 | `hold` | `string \| RegExp` | `'~'` | 长按蓄力后缀 |
-| `holdTime` | `number` | `2000` | 蓄力时间(ms) |
+| `keyup` | `string \| RegExp` | `'!'` | 松开触发后缀 |
+| `holdTime` | `number` | `500` | 蓄力时间(ms) |
 | `comboTimeout` | `number` | `300` | 连击超时(ms) |
 
 全部选项可通过 `inputs.config` 修改默认值：
@@ -192,6 +244,7 @@ inputs.config.combo = '|'
 inputs.config.wildcard = 'ANY'
 inputs.config.loop = 'repeat'
 inputs.config.hold = 'hold'
+inputs.config.keyup = 'up'
 inputs.config.holdTime = 1000
 inputs.config.comboTimeout = 500
 ```
@@ -208,12 +261,22 @@ inputs.once('enter', 'dialog', confirm)
 inputs('enter', { scope: 'dialog', once: true }, confirm)
 ```
 
+### `inputs.keyup(keys, scope?, fn?)`
+
+按键松开时触发（自动追加 `!` 后缀）：
+
+```ts
+inputs.keyup('ctrl', resetCamera)
+// 等价于
+inputs('ctrl!', resetCamera)
+```
+
 ### `inputs.loop()`
 
 三种用法：
 
 ```ts
-// 1. 绑定长按重复（自动追加 ~~）
+// 1. 绑定长按重复（自动追加 >）
 inputs.loop('a', 'game', moveLeft)
 
 // 2. 开关全局 auto-loop
@@ -292,6 +355,10 @@ inputs.scopeToggle('editor')
 inputs.scopeOn('editor, terminal')
 inputs.scopeOn(['editor', 'terminal'])
 inputs.scopeOn('editor', 'terminal')
+
+// 也可以是 DOM 元素
+inputs.scopeOn(inputBox)
+inputs.scopeToggle(inputBox)
 ```
 
 ## 属性

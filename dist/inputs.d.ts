@@ -1,7 +1,7 @@
 type Key = string;
 type StdKey = Key[][];
 type KeyStatus = Record<string, boolean | number>[];
-type Scope = string;
+type Scope = string | Element;
 type Options = {
     scope?: Scope;
     split?: string | RegExp;
@@ -11,13 +11,14 @@ type Options = {
     once?: boolean;
     loop?: string | RegExp;
     hold?: string | RegExp;
+    keyup?: string | RegExp;
     holdTime?: number;
     comboTimeout?: number;
 };
 type Bind = {
     keys: StdKey[];
     keysStatus: KeyStatus[];
-    scope: Scope;
+    scope: string;
     _rawKeys: string;
     _count: number;
     _lastFired: number;
@@ -25,6 +26,7 @@ type Bind = {
     unbind: () => void;
     once: boolean;
     loop: boolean;
+    keyup: boolean;
     lastPressed: number;
 };
 type KeyMap = Record<string, string>;
@@ -32,10 +34,12 @@ type ScopeClass = {
     active: boolean;
     binds: Bind[];
     keys: KeyMap;
+    element?: Element | null;
 };
 declare interface INPUTS {
     (keys: Key | Key[], options: Scope | Options | Function, fn?: Function): Bind;
     once(keys: Key | Key[], second: Scope | Options | Function, third?: Function): Bind;
+    keyup(keys: Key | Key[], second: Scope | Options | Function, third?: Function): Bind;
     loop(): void;
     loop(enable: boolean): void;
     loop(keys: Key | Key[], second: Scope | Options | Function, third?: Function): Bind;

@@ -8,8 +8,11 @@ let inputs = (function (arg1, arg2, arg3) {
     inputs.init();
     let { addScope } = inputs;
     let { keys, options, fn } = analysisInput(arg1, arg2, arg3);
-    let { scope, once } = options;
+    let { scope: rawScope, once } = options;
+    const scope = resolveScopeName(rawScope);
+    options.scope = scope;
     let loop = false;
+    let hasKeyup = false;
     const loopPositions = [];
     const holdPositions = [];
     const rawKeys = typeof arg1 === 'string' ? arg1 : Array.isArray(arg1) ? arg1.join(', ') : '';
@@ -34,6 +37,11 @@ let inputs = (function (arg1, arg2, arg3) {
                 holdPositions.push([keysIdx, 0]);
                 result = result.slice(0, -keyHoldLen);
             }
+            const keyKeyupLen = suffixLength(result, options.keyup);
+            if (keyKeyupLen > 0) {
+                hasKeyup = true;
+                result = result.slice(0, -keyKeyupLen);
+            }
             return result;
         }
         const processed = tokens.map((token, i) => {
@@ -53,6 +61,11 @@ let inputs = (function (arg1, arg2, arg3) {
                     holdPositions.push([keysIdx, i]);
                     trimmed = trimmed.slice(0, -tokHoldLen);
                 }
+            }
+            const tokKeyupLen = suffixLength(trimmed, options.keyup);
+            if (tokKeyupLen > 0) {
+                hasKeyup = true;
+                trimmed = trimmed.slice(0, -tokKeyupLen);
             }
             return trimmed;
         });
@@ -91,7 +104,7 @@ let inputs = (function (arg1, arg2, arg3) {
        ]
     ] */
     if (!inputs.scopes[scope])
-        addScope(scope);
+        addScope(rawScope);
     let bind = {
         keys: stdKeys,
         keysStatus,
@@ -106,6 +119,7 @@ let inputs = (function (arg1, arg2, arg3) {
         },
         once: once,
         loop,
+        keyup: hasKeyup,
         lastPressed: -(options.comboTimeout),
     };
     inputs.binds.push(bind);
@@ -114,6 +128,12 @@ let inputs = (function (arg1, arg2, arg3) {
 inputs.once = (function (arg1, arg2, arg3) {
     let { keys, options, fn } = analysisInput(arg1, arg2, arg3);
     options.once = true;
+    return inputs(keys, options, fn);
+});
+inputs.keyup = (function (arg1, arg2, arg3) {
+    let { keys, options, fn } = analysisInput(arg1, arg2, arg3);
+    const sym = typeof options.keyup === 'string' ? options.keyup : '!';
+    keys = keys.map(k => k.trim().endsWith(sym) ? k.trim() : k.trim() + sym);
     return inputs(keys, options, fn);
 });
 let _loopAuto = false;
@@ -322,6 +342,7 @@ inputs.unbind = function (arg1, arg2) {
     keys = standardizeKeys(keys, options).map(key => JSON.stringify(key));
     let unbindKeys = keys;
     let { scope: scopeName } = options;
+    scopeName = resolveScopeName(scopeName);
     let scope = inputs.scopes[scopeName];
     if (!scope)
         return;
@@ -373,9 +394,10 @@ const _defaults = {
     wildcard: '*',
     combo: ' ',
     once: false,
-    loop: '~~',
+    loop: '>',
     hold: '~',
-    holdTime: 2000,
+    keyup: '!',
+    holdTime: 500,
     comboTimeout: 300,
 };
 Object.defineProperty(inputs, 'default', {
@@ -387,6 +409,28 @@ Object.defineProperty(inputs, 'default', {
     set() { console.warn('inputs.default is read-only and cannot be replaced.'); }
 });
 inputs.config = {};
+const elementScopeNames = new WeakMap();
+let _elementScopeSeq = 0;
+function isElement(v) {
+    return typeof Element !== 'undefined' && v instanceof Element;
+}
+function resolveScopeName(scope) {
+    if (typeof scope == 'string')
+        return scope;
+    let name = elementScopeNames.get(scope);
+    if (!name) {
+        name = '__element_' + (++_elementScopeSeq);
+        elementScopeNames.set(scope, name);
+    }
+    return name;
+}
+function scopeContains(el) {
+    for (const scope of Object.values(inputs.scopes)) {
+        if (scope.element && scope.element.contains(el))
+            return true;
+    }
+    return false;
+}
 let _inited = false;
 function init() {
     if (_inited)
@@ -419,7 +463,7 @@ function standardizeKey(key) {
     return key
         .toLowerCase()
         .replaceAll('ctrl', 'control')
-        .replaceAll('esc', 'escape')
+        .replaceAll(/\besc\b/g, 'escape')
         .trim();
 }
 function suffixLength(key, suffix) {
@@ -433,7 +477,7 @@ function suffixLength(key, suffix) {
         return m[0].length;
     return 0;
 }
-function stripSuffix(key, loop, hold) {
+function stripSuffix(key, loop, hold, keyup) {
     let r = key;
     const loopLen = suffixLength(r, loop);
     if (loopLen > 0)
@@ -441,6 +485,9 @@ function stripSuffix(key, loop, hold) {
     const holdLen = suffixLength(r, hold);
     if (holdLen > 0)
         r = r.slice(0, -holdLen);
+    const keyupLen = suffixLength(r, keyup);
+    if (keyupLen > 0)
+        r = r.slice(0, -keyupLen);
     return r;
 }
 function standardizeKeys(keys, options) {
@@ -460,7 +507,7 @@ function standardizeKeys(keys, options) {
             .filter(e => e != '')
             .map(e => e.trim())
             .map(e => standardizeKey(e))
-            .map(e => stripSuffix(e, options.loop, options.hold)));
+            .map(e => stripSuffix(e, options.loop, options.hold, options.keyup)));
         return result;
     });
     return stdKeys;
@@ -493,6 +540,9 @@ function analysisInput(first, second, third) {
     }
     ;
     if (typeof second == 'string') {
+        userOpts = { scope: second };
+    }
+    else if (isElement(second)) {
         userOpts = { scope: second };
     }
     else if (typeof second == 'object') {
@@ -552,6 +602,9 @@ function onkey(ev) {
     const { ctrlKey, altKey } = ev;
     const specialKeyPressed = ctrlKey || altKey || tab || f1 || f2 || f3 || f4 || f5 || f6 || f7 || f8 || f9 || f10 || f11 || f12;
     let run = false;
+    const inElementScope = scopeContains(element);
+    if (inElementScope)
+        run = true;
     if (tagName === 'INPUT' && specialKeyPressed)
         run = true;
     if (tagName !== 'INPUT')
@@ -560,14 +613,21 @@ function onkey(ev) {
         oninput(ev, key, code);
     }
 }
-function oninput(ev, key, code) {
+function oninput(ev, key, code, up = false) {
     let { binds, scopes } = inputs;
     for (let i = 0; i < binds.length; i++) {
         let bind = binds[i];
+        if (up !== bind.keyup)
+            continue;
         const { keysStatus, once, fn, lastPressed, unbind, scope: scopeName } = bind;
         let scope = inputs.scopes[scopeName];
         if (!scope?.active)
             continue;
+        if (scope.element) {
+            const target = ev.target;
+            if (!target || !scope.element.contains(target))
+                continue;
+        }
         let comboComplete = false;
         let keyAlias = scope.keys[key] ?? key;
         let codeAlias;
@@ -722,6 +782,7 @@ function onkeyup(ev) {
         delete inputs.keys.shiftright;
         delete inputs.keys.shiftleft;
     }
+    oninput(ev, key, code, true);
 }
 function onwheel(ev) {
     let key = 'wheel' + (ev.deltaY < 0 ? 'up' : 'down');
@@ -787,9 +848,11 @@ const addScope = function (scopeNames, keys, split) {
     inputs.init();
     keys ??= {};
     split ??= inputs.default.split;
-    if (typeof scopeNames == 'string')
+    if (!Array.isArray(scopeNames))
         scopeNames = [scopeNames];
-    scopeNames.forEach(scopeName => {
+    scopeNames.forEach(raw => {
+        const element = isElement(raw) ? raw : undefined;
+        const scopeName = typeof raw == 'string' ? raw : resolveScopeName(raw);
         // if (scopeName == '*') return;
         _defaults.scope = scopeName;
         const scope = inputs.scopes[scopeName] ??= {
@@ -804,8 +867,11 @@ const addScope = function (scopeNames, keys, split) {
             unbind: () => {
                 scope.binds.forEach(bind => bind.unbind());
             },
-            keys: {}
+            keys: {},
+            element,
         };
+        if (element)
+            scope.element = element;
         if (typeof keys == 'string')
             keys = [keys];
         if (Array.isArray(keys)) {
@@ -823,47 +889,49 @@ const addScope = function (scopeNames, keys, split) {
     });
 };
 inputs.addScope = addScope;
-inputs.removeScope = function () {
-    let scopes = Array.from(arguments).flat();
-    if (scopes.length === 1)
+function normalizeScopes(args) {
+    let scopes = args.flat(2);
+    if (scopes.length === 1 && typeof scopes[0] == 'string')
         scopes = splitAndTrim(scopes[0]);
-    scopes.forEach(scopeName => {
-        inputs.scopes[scopeName].binds.forEach(bind => bind.unbind());
-        delete inputs.scopes[scopeName];
+    return scopes;
+}
+inputs.removeScope = function () {
+    normalizeScopes(Array.from(arguments)).forEach(raw => {
+        const name = typeof raw == 'string' ? raw : resolveScopeName(raw);
+        const scope = inputs.scopes[name];
+        if (!scope)
+            return;
+        scope.binds.forEach(bind => bind.unbind());
+        delete inputs.scopes[name];
+        if (isElement(raw))
+            elementScopeNames.delete(raw);
     });
 };
 inputs.scopeOn = function () {
-    let scopes = Array.from(arguments).flat();
-    if (scopes.length === 1)
-        scopes = splitAndTrim(scopes[0]);
-    scopes.forEach(scopeName => {
-        let scope = inputs.scopes[scopeName];
-        if (!scope)
-            inputs.addScope(scopeName);
-        inputs.scopes[scopeName].active = true;
+    normalizeScopes(Array.from(arguments)).forEach(raw => {
+        const name = typeof raw == 'string' ? raw : resolveScopeName(raw);
+        if (!inputs.scopes[name])
+            addScope(raw);
+        inputs.scopes[name].active = true;
     });
 };
 inputs.scopeOff = function () {
-    let scopes = Array.from(arguments).flat();
-    if (scopes.length === 1)
-        scopes = splitAndTrim(scopes[0]);
-    scopes.forEach(scopeName => {
-        let scope = inputs.scopes[scopeName];
-        if (!scope)
-            inputs.addScope(scopeName);
-        inputs.scopes[scopeName].active = false;
+    normalizeScopes(Array.from(arguments)).forEach(raw => {
+        const name = typeof raw == 'string' ? raw : resolveScopeName(raw);
+        if (!inputs.scopes[name])
+            addScope(raw);
+        inputs.scopes[name].active = false;
     });
 };
 inputs.scopeToggle = function () {
-    let scopes = Array.from(arguments).flat();
-    if (scopes.length === 1)
-        scopes = splitAndTrim(scopes[0]);
-    scopes.forEach(scopeName => {
-        let scope = inputs.scopes[scopeName];
-        if (scope)
-            scope.active = !scope.active;
-        if (!scope)
-            inputs.addScope(scopeName);
+    normalizeScopes(Array.from(arguments)).forEach(raw => {
+        const name = typeof raw == 'string' ? raw : resolveScopeName(raw);
+        let scope = inputs.scopes[name];
+        if (!scope) {
+            addScope(raw);
+            scope = inputs.scopes[name];
+        }
+        scope.active = !scope.active;
     });
 };
 Object.defineProperties(inputs, {

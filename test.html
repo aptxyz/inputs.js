@@ -88,6 +88,13 @@
     <h1>inputs.js</h1>
     <p class="subtitle">Keyboard event library</p>
     <div id="cards-container"></div>
+    <div style="margin-bottom:1.5rem; display:flex; flex-direction:column; gap:1rem; align-items:center;">
+      <div>
+        <input id="input-a" placeholder="Element scope A — press Enter" />
+        <input id="input-b" placeholder="Element scope B — press Enter" />
+        <button onclick="window.__toggleA && window.__toggleA()">toggle A</button>
+      </div>
+    </div>
   </div>
 
   <script type="module">
@@ -103,14 +110,16 @@
       'a b',
       'a b~',
       'a~ b~',
-      'a~~',
-      'a+b~~',
-      'a b~~',
-      'a~~ b~~',
+      'a>',
+      'a+b>',
+      'a b>',
+      'a> b>',
+      'a!',
+      'ctrl+alt!',
       'up up down down left right left right',
-      'up up down down left right left right enter~~',
+      'up up down down left right left right enter>',
       'up up up up down up',
-      'ctrlleft+ctrlright~~',
+      'ctrlleft+ctrlright>',
       'ctrl+alt+z'
     ];
 
@@ -136,8 +145,26 @@
       });
     });
 
+    const inputA = document.getElementById('input-a');
+    const inputB = document.getElementById('input-b');
+    const aCard = document.createElement('div');
+    aCard.className = 'card';
+    aCard.innerHTML = `<div class="code">enter (input-a)</div><div class="status"></div>`;
+    container.appendChild(aCard);
+    const aEntry = { card: aCard, statusEl: aCard.querySelector('.status'), count: 0, key: 'enter input-a' };
+    entries.push(aEntry);
+    inputs('enter', { scope: inputA }, () => {
+      aEntry.count++;
+      aEntry.card.classList.add('fired');
+      setTimeout(() => aEntry.card.classList.remove('fired'), 80);
+    });
+
+    window.__toggleA = () => inputs.scopeToggle(inputA);
+
     // rAF — show all key statuses every frame
     function render() {
+      const elBind = inputs.binds.find(b => b._rawKeys === 'enter' && inputs.scopes[b.scope]?.element);
+      if (elBind) aEntry.statusEl.innerHTML = `<span class="count">#${aEntry.count}</span><span class="loop-badge" style="background:#3fb95033;color:#3fb950">ELEMENT</span>`;
       for (const bind of inputs.binds) {
         const entry = entries.find(e => e.key === bind._rawKeys);
         if (!entry) continue;
@@ -162,6 +189,7 @@
         let html = parts.join('<span class="sep">|</span>');
         html += `<span class="count">#${entry.count}</span>`;
         if (hasActiveLoop) html += '<span class="loop-badge">LOOP</span>';
+        if (bind.keyup) html += '<span class="loop-badge" style="background:#d2992233;color:#d29922">KEYUP</span>';
         entry.statusEl.innerHTML = html;
       }
       requestAnimationFrame(render);
