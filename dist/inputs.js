@@ -121,6 +121,7 @@ let inputs = (function (arg1, arg2, arg3) {
         loop,
         keyup: hasKeyup,
         lastPressed: -(options.comboTimeout),
+        singleKeyAllowInFocus: !!options.singleKeyAllowInFocus,
     };
     inputs.binds.push(bind);
     return bind;
@@ -399,6 +400,7 @@ const _defaults = {
     keyup: '!',
     holdTime: 500,
     comboTimeout: 300,
+    singleKeyAllowInFocus: false,
 };
 Object.defineProperty(inputs, 'default', {
     get() {
@@ -552,6 +554,16 @@ function analysisInput(first, second, third) {
     keys = splitAndTrim(keys, options.split);
     return { keys, options, fn };
 }
+function isFocusBlocked(ev, key) {
+    if (inputs.config.singleKeyAllowInFocus)
+        return false;
+    const element = ev.target;
+    const { tagName } = element;
+    const isFocusableInput = tagName === 'INPUT' || tagName === 'TEXTAREA' || (element.contentEditable === 'true');
+    const isSinglePrintableKey = key.length === 1 && /^[a-z0-9.,!]$/i.test(key);
+    const hasModifier = ev.ctrlKey || ev.shiftKey || ev.altKey;
+    return isFocusableInput && isSinglePrintableKey && !hasModifier;
+}
 function onkey(ev) {
     let key = ev.key.toLowerCase()
         .replace('arrow', '')
@@ -609,15 +621,20 @@ function onkey(ev) {
         run = true;
     if (tagName !== 'INPUT')
         run = true;
-    if (run) {
-        oninput(ev, key, code);
+    // A single printable key typed while an input is focused: skip binds unless
+    // they opt in via singleKeyAllowInFocus (or the global config is enabled).
+    const focusBlocked = isFocusBlocked(ev, key);
+    if (run || focusBlocked) {
+        oninput(ev, key, code, false, focusBlocked);
     }
 }
-function oninput(ev, key, code, up = false) {
+function oninput(ev, key, code, up = false, focusBlocked = false) {
     let { binds, scopes } = inputs;
     for (let i = 0; i < binds.length; i++) {
         let bind = binds[i];
         if (up !== bind.keyup)
+            continue;
+        if (focusBlocked && !bind.singleKeyAllowInFocus)
             continue;
         const { keysStatus, once, fn, lastPressed, unbind, scope: scopeName } = bind;
         let scope = inputs.scopes[scopeName];
@@ -782,7 +799,7 @@ function onkeyup(ev) {
         delete inputs.keys.shiftright;
         delete inputs.keys.shiftleft;
     }
-    oninput(ev, key, code, true);
+    oninput(ev, key, code, true, isFocusBlocked(ev, key));
 }
 function onwheel(ev) {
     let key = 'wheel' + (ev.deltaY < 0 ? 'up' : 'down');

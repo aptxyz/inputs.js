@@ -14,6 +14,7 @@ type Options = {
     keyup?: string | RegExp;
     holdTime?: number;
     comboTimeout?: number;
+    singleKeyAllowInFocus?: boolean;
 };
 type Bind = {
     keys: StdKey[];
@@ -28,6 +29,7 @@ type Bind = {
     loop: boolean;
     keyup: boolean;
     lastPressed: number;
+    singleKeyAllowInFocus: boolean;
 };
 type KeyMap = Record<string, string>;
 type ScopeClass = {

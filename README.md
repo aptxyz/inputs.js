@@ -123,7 +123,7 @@ inputs('mouseforward', goForward)
 按键后持续按住，到达 `holdTime` 后触发一次：
 
 ```ts
-// 按住 a 持续 2 秒后触发
+// 按住 a 持续 0.5 秒后触发
 inputs('a~', chargeAttack)
 
 // 自定义蓄力时间
@@ -202,6 +202,24 @@ inputs.config.comboTimeout = 2000
 inputs.config.comboTimeout = 500 // 改慢一点
 ```
 
+### singleKeyAllowInFocus（输入框聚焦）
+
+默认情况下，焦点位于 `input` / `textarea` / `contenteditable` 等可编辑元素时，单个可打印键（如 `a`）不会触发任何绑定，避免和打字冲突：
+
+```ts
+inputs('a', () => console.log('a'))
+// 输入框聚焦时按 a → 不触发
+
+inputs('a', { singleKeyAllowInFocus: true }, () => console.log('a'))
+// 输入框聚焦时按 a → 触发；其它绑定仍被屏蔽
+```
+
+也可以全局开启，让**所有**绑定在输入框聚焦时都响应单个可打印键：
+
+```ts
+inputs.config.singleKeyAllowInFocus = true
+```
+
 ## API
 
 ### `inputs(keys, scope?, fn?)`
@@ -234,6 +252,7 @@ inputs('space', jump)
 | `keyup` | `string \| RegExp` | `'!'` | 松开触发后缀 |
 | `holdTime` | `number` | `500` | 蓄力时间(ms) |
 | `comboTimeout` | `number` | `300` | 连击超时(ms) |
+| `singleKeyAllowInFocus` | `boolean` | `false` | 焦点在可编辑元素时，单个可打印键仍触发该绑定 |
 
 全部选项可通过 `inputs.config` 修改默认值：
 
@@ -247,6 +266,7 @@ inputs.config.hold = 'hold'
 inputs.config.keyup = 'up'
 inputs.config.holdTime = 1000
 inputs.config.comboTimeout = 500
+inputs.config.singleKeyAllowInFocus = true
 ```
 
 `inputs.default` 是只读的，修改不会生效，请使用 `inputs.config`。

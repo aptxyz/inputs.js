@@ -8,12 +8,13 @@ type Options = {
    modify?: string | RegExp;
    combo?: string | RegExp;
     wildcard?: string | RegExp;
-once?: boolean;
-    loop?: string | RegExp;
-    hold?: string | RegExp;
-    keyup?: string | RegExp;
-   holdTime?: number;
-    comboTimeout?: number;
+ once?: boolean;
+     loop?: string | RegExp;
+     hold?: string | RegExp;
+     keyup?: string | RegExp;
+    holdTime?: number;
+     comboTimeout?: number;
+    singleKeyAllowInFocus?: boolean;
 }
 type OptionsFull = Required<Options>
 
@@ -33,6 +34,7 @@ type Bind = {
    loop: boolean;
    keyup: boolean;
    lastPressed: number;
+   singleKeyAllowInFocus: boolean;
 
 }
 
@@ -207,6 +209,7 @@ let loop = false
       loop,
       keyup: hasKeyup,
       lastPressed: -(options.comboTimeout!),
+      singleKeyAllowInFocus: !!options.singleKeyAllowInFocus,
    }
 
    inputs.binds.push(bind);
@@ -507,6 +510,7 @@ const _defaults = {
    keyup: '!',
    holdTime: 500,
    comboTimeout: 300,
+   singleKeyAllowInFocus: false,
 }
 Object.defineProperty(inputs, 'default', {
    get() { return new Proxy(_defaults, {
@@ -637,6 +641,16 @@ function analysisInput(first: Key | Key[], second: Scope | Options | Function, t
    return { keys, options, fn }
 }
 
+function isFocusBlocked(ev: KeyboardEvent, key: string): boolean {
+   if (inputs.config.singleKeyAllowInFocus) return false;
+   const element = ev.target as HTMLElement;
+   const {tagName} = element;
+   const isFocusableInput = tagName === 'INPUT' || tagName === 'TEXTAREA' || (element.contentEditable === 'true');
+   const isSinglePrintableKey = key.length === 1 && /^[a-z0-9.,!]$/i.test(key);
+   const hasModifier = ev.ctrlKey || ev.shiftKey || ev.altKey;
+   return isFocusableInput && isSinglePrintableKey && !hasModifier
+}
+
 function onkey(ev: KeyboardEvent): void {
    let key = ev.key.toLowerCase()
       .replace('arrow', '')
@@ -689,14 +703,18 @@ function onkey(ev: KeyboardEvent): void {
    if (inElementScope) run = true;
    if (tagName === 'INPUT' && specialKeyPressed) run = true;
    if (tagName !== 'INPUT') run = true;
-   if (run) { oninput(ev, key, code) }
+   // A single printable key typed while an input is focused: skip binds unless
+   // they opt in via singleKeyAllowInFocus (or the global config is enabled).
+   const focusBlocked = isFocusBlocked(ev, key);
+   if (run || focusBlocked) { oninput(ev, key, code, false, focusBlocked) }
 }
 
-function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: string, code?: string, up = false): void {
+function oninput(ev: KeyboardEvent | MouseEvent | TouchEvent | WheelEvent, key: string, code?: string, up = false, focusBlocked = false): void {
    let {binds, scopes} = inputs;
    for (let i = 0; i < binds.length; i++) {
       let bind = binds[i];
       if (up !== bind.keyup) continue;
+      if (focusBlocked && !bind.singleKeyAllowInFocus) continue;
       const {keysStatus, once, fn, lastPressed, unbind, scope: scopeName} = bind;
       let scope = inputs.scopes[scopeName]
       if (!scope?.active) continue;
@@ -828,7 +846,7 @@ function onkeyup(ev: KeyboardEvent): void {
       delete inputs.keys.shift; delete inputs.keys.shiftright; delete inputs.keys.shiftleft
    }
 
-   oninput(ev, key, code, true)
+   oninput(ev, key, code, true, isFocusBlocked(ev, key))
 
 }
 function onwheel(ev: WheelEvent): void {
